@@ -1,0 +1,138 @@
+/* Run with Node and playwright-core. BROWSER_PATH selects a local Chromium browser. */
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
+const assert = require('node:assert/strict')
+const fs = require('node:fs/promises')
+const http = require('node:http')
+const path = require('node:path')
+const root = path.resolve(__dirname,'../public')
+const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.jpg':'image/jpeg'}
+
+async function start() {
+  let server, browser
+  try {
+    let base = process.env.TEST_URL
+    if (!base) {
+      server=http.createServer(async(req,res)=>{
+        const url = new URL(req.url,'http://localhost')
+        const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname))
+        if (!file.startsWith(root+path.sep)) {res.writeHead(403).end();return}
+        try { const data=await fs.readFile(file);res.writeHead(200,{'Content-Type':types[path.extname(file)]});res.end(data) }
+        catch {res.writeHead(404).end()}
+      })
+      await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+      base='http://127.0.0.1:'+server.address().port
+    }
+    browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true})
+    const context=await browser.newContext({viewport:{width:1360,height:900}})
+    const page=await context.newPage()
+    page.setDefaultTimeout(6500)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(String(e)))
+    const go=async hash=>{await page.goto(base+'/#'+hash);await page.waitForFunction(()=>document.querySelector('nav a[aria-current]'))}
+    const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('VNR202.v1')))
+    const click=action=>page.locator('[data-action="'+action+'"]:visible').first().click()
+    const navResult=()=>page.waitForURL('**/#result/*')
+    const choose=id=>page.locator('[data-action=pick][data-id="'+id+'"]').click()
+    const bank=JSON.parse(await fs.readFile(path.join(root,'data/questions.json'),'utf8'))
+    const remote=await context.request.get(base+'/data/questions.json')
+    assert.equal(remote.status(),200);assert.deepEqual(await remote.json(),bank)
+    assert.equal(new Set(bank.map(q=>q.id)).size,454)
+    assert.equal(bank.filter(q=>q.type==='multi').length,5)
+    assert.equal(bank.filter(q=>q.explanation.text).length,42)
+    assert.ok(bank.every(q=>q.correct.every(id=>q.options.some(o=>o.id===id))))
+    await go('home')
+    await page.locator('.postcard canvas').waitFor()
+    if(process.env.CAPTURE_DIR) await page.screenshot({path:path.join(process.env.CAPTURE_DIR,'vnr-home.png')})
+    await go('parts');assert.equal(await page.locator('.part-card').count(),23)
+    assert.match(await page.locator('.part-card').last().innerText(),/441–454/)
+    await go('study/0');await choose('A')
+    await page.locator('.feedback.bad').waitFor()
+    await page.waitForFunction(()=>document.querySelector('.source-image')?.naturalWidth>0)
+    await click('next');await page.locator('#part-jump').selectOption('1')
+    await choose(bank[20].correct[0]);await click('next')
+    await page.locator('#part-jump').selectOption('0');await page.reload()
+    await page.locator('.option').first().waitFor();assert.match(await page.locator('.overline').innerText(),/Câu 2/)
+    await click('back');assert.equal(await page.locator('.wrong-answer').getAttribute('data-id'),'A')
+    assert.match(await page.locator('#part-jump option').first().innerText(),/◐ Phần 1 \(1\/20\)/)
+    await click('part-next');assert.match(await page.locator('.overline').innerText(),/Câu 2/)
+    await click('part-prev')
+    await page.locator('summary').click();await click('retry-part')
+    const before=(await state()).retry.orders[bank[0].id]
+    assert.notDeepEqual(before,['A','B','C','D'])
+    await choose('D');await page.locator('.feedback.good').waitFor()
+    assert.ok((await page.locator('.feedback').innerText()).includes(String.fromCharCode(65+before.indexOf('D'))+'.'))
+    await click('finish');await navResult()
+    assert.equal(Object.keys((await state()).seen).length,2)
+    console.log('PASS bank, sections, image, restore, distinct counts and shuffled retry')
+    await go('study/5');for(let i=0;i<6;i++) await click('next')
+    await choose('A');assert.equal(await page.locator('.feedback').count(),0)
+    await page.reload();await choose('D');await page.locator('.feedback.good').waitFor()
+    await go('search');await page.locator('#search').fill('dang')
+    assert.ok(await page.locator('.answer-detail h3 .hit').count()>0)
+    await page.locator('#search').fill('hoi nghi')
+    assert.ok(await page.locator('.answer-detail .original .hit').count()>0)
+    await page.locator('#search').fill('kieu hoi khac')
+    assert.ok(await page.locator('.explanation .hit').count()>0)
+    assert.ok(await page.locator('.explanation .b').count()>0)
+    await page.locator('#search').fill('khong dung')
+    assert.ok(await page.locator('h3 .negative.hit').count()>0)
+    console.log('PASS multi-select, accentless search, rich explanations')
+    for(const width of [1360,390]) {
+      await page.setViewportSize({width,height:840})
+      await go('exam');assert.equal(await page.locator('#mix').isChecked(),false)
+      await page.locator('#exam-count').fill('4')
+      if(width===1360) await page.locator('#mix').check()
+      await page.locator('#exam-form button').click();await page.locator('#clock').waitFor()
+      const exam=(await state()).exam
+      assert.equal(new Set(exam.ids).size,4)
+      for(const id of exam.ids) if(width===390) assert.deepEqual(exam.orders[id],bank.find(q=>q.id===id).options.map(o=>o.id))
+      if(!await page.locator('.notes').count()) await click('notes')
+      await click('add-note');await page.locator('#note-title').fill('Mốc lịch sử')
+      await page.locator('#note-body').fill('Nội dung '+width)
+      await click('notes');assert.equal(await page.locator('.notes').count(),0)
+      await page.reload();await click('notes');assert.equal(await page.locator('#note-body').inputValue(),'Nội dung '+width)
+      await click('add-note');const notes=(await state()).notes
+      await page.locator('#note-list').selectOption(notes[0].id)
+      assert.equal(await page.locator('#note-title').inputValue(),'Mốc lịch sử')
+      page.once('dialog',d=>d.dismiss());await click('delete-note')
+      assert.equal((await state()).notes.length,2)
+      page.once('dialog',d=>d.accept());await click('delete-note')
+      page.once('dialog',d=>d.accept());await click('delete-note')
+      const question=bank.find(q=>q.id===exam.ids[0]);await choose(question.options[0].id)
+      if(question.type==='multi') await choose(question.options[0].id)
+      await choose(question.options[1].id)
+      await page.reload();await page.locator('#clock').waitFor()
+      const restored=(await state()).exam
+      assert.equal(restored.deadline,exam.deadline);assert.deepEqual(restored.orders,exam.orders)
+      assert.ok(restored.answers[question.id].includes(question.options[1].id))
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      page.once('dialog',d=>d.dismiss());await click('finish');assert.ok((await state()).exam)
+      if(width===390) {
+        await page.clock.install()
+        await page.clock.fastForward(4*60000+1000)
+      } else {page.once('dialog',d=>d.accept());await click('finish')}
+      await navResult();await page.locator('.answer-detail').first().waitFor()
+      assert.equal(await page.locator('.answer-detail').count(),4)
+      const first=page.locator('.answer-detail').first()
+      const expected=String.fromCharCode(65+exam.orders[question.id].indexOf(question.options[1].id))
+      assert.ok((await first.locator('.feedback').innerText()).includes('Bạn chọn · '+expected+'.'))
+      await click('retry-result');assert.ok((await state()).retry.ids.length>=3)
+    }
+    console.log('PASS exam shuffle on/off, answer changes, clock restore, auto-submit, blank retry, desktop/mobile notes')
+    // Visit every card in one real part, repeat the same answer in a fresh run.
+    await go('study/22')
+    for(let n=440;n<454;n++) {
+      await choose(bank[n].correct[0])
+      if(n<453) await click('next')
+    }
+    await click('finish');await navResult()
+    assert.match(await page.locator('#part-jump option').last().innerText(),/✓ Phần 23 \(14\/14\)/)
+    const total=Object.keys((await state()).seen).length
+    await click('restart-part');await choose(bank[440].correct[0])
+    assert.equal(Object.keys((await state()).seen).length,total)
+    await go('history');assert.ok(await page.locator('.history-row').count()>=4)
+    assert.deepEqual(errors,[])
+    console.log('PASS results, history, full part, repeat counts, zero uncaught browser errors')
+  } finally {if(browser) await browser.close();if(server) await new Promise(resolve=>server.close(resolve))}
+}
+start().catch(e=>{console.error(e);process.exitCode=1})
