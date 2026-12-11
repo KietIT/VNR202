@@ -1,4 +1,7 @@
 .git
+.env*
+.vercel
+node_modules
 source-vnr202.txt
 HUONG-DAN-WEBSITE-ON-TAP-QUIZLET.md
 tools/
