@@ -25,12 +25,20 @@ async function start() {
     browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true})
     const context=await browser.newContext({viewport:{width:1360,height:900}})
     const page=await context.newPage()
+    // Hash changes precede the app's route render. Wait for the main view to
+    // actually be replaced before reading a locator shared by two routes.
+    await page.addInitScript(()=>{
+      new MutationObserver(changes=>{
+        if(changes.some(change=>change.target.id==='main')) window.renderedTestHash=location.hash
+      }).observe(document,{childList:true,subtree:true})
+    })
     page.setDefaultTimeout(6500)
     const errors=[]
     page.on('pageerror',e=>errors.push(String(e)))
-    const go=async hash=>{await page.goto(base+'/#'+hash);await page.waitForFunction(()=>document.querySelector('nav a[aria-current]'))}
+    const viewReady=()=>page.waitForFunction(()=>window.renderedTestHash===location.hash && document.querySelector('nav a[aria-current]'))
+    const go=async hash=>{await page.goto(base+'/#'+hash);await viewReady()}
     const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('VNR202.v2')))
-    const click=action=>page.locator('[data-action="'+action+'"]:visible').first().click()
+    const click=async action=>{await page.locator('[data-action="'+action+'"]:visible').first().click();await viewReady()}
     const navResult=()=>page.waitForURL('**/#result/*')
     const choose=id=>page.locator('[data-action=pick][data-id="'+id+'"]').click()
     const bank=JSON.parse(await fs.readFile(path.join(root,'data/questions.json'),'utf8'))
@@ -126,6 +134,7 @@ async function start() {
     assert.deepEqual(await migrationPage.evaluate(()=>JSON.parse(localStorage.getItem('VNR202.v2'))),migrated)
     await migrationPage.goto(base+'/#study/5');await migrationPage.waitForURL('**/#learn/'+partFor(bank[106].id))
     await migrationPage.goto(base+'/#result/old-part-0')
+    await migrationPage.locator('.answer-detail').first().waitFor()
     assert.equal(await migrationPage.locator('.answer-detail').count(),20)
     assert.equal(await migrationPage.locator('#part-jump').count(),0)
     // Traverse actual next-part controls across all chapter boundaries.
@@ -152,15 +161,16 @@ async function start() {
     assert.equal(await page.locator('.chapter').count(),4)
     await page.locator('.chapter details summary').first().click()
     await page.locator('a[href="#section/i"]').click()
+    await page.locator('.history-row').first().waitFor()
     assert.equal(await page.locator('.history-row').count(),2)
     await page.locator('.history-row').first().click()
     assert.equal(await page.locator('.question h2').innerText(),bank[393].prompt.text)
     await openCard(bank[0]);await choose('A')
     await page.locator('.feedback.bad').waitFor()
     await page.waitForFunction(()=>document.querySelector('.source-image')?.naturalWidth>0)
-    await click('next');await page.locator('#part-jump').selectOption('2')
+    await click('next');await page.locator('#part-jump').selectOption('2');await viewReady()
     await choose(bank.find(q=>q.id===parts[2][0]).correct[0]);await click('next')
-    await page.locator('#part-jump').selectOption('1');await page.reload()
+    await page.locator('#part-jump').selectOption('1');await viewReady();await page.reload()
     await page.locator('.option').first().waitFor();assert.match(await page.locator('.overline').innerText(),/Câu 2/)
     await click('back');assert.equal(await page.locator('.wrong-answer').getAttribute('data-id'),'A')
     assert.match(await page.locator('#part-jump option').nth(1).innerText(),/◐ Chương 1 · Phần 1 \(1\/20\)/)
