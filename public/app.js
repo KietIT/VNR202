@@ -1,26 +1,33 @@
 import {letter, fold, escape as esc, shuffle, correct, rich, readState, newRun} from './core.js'
 import {icon} from './icons.js'
 import {drawCover} from './cover.js'
+import {organize,migrateParts} from './curriculum.js'
 
 const $ = s => document.querySelector(s)
 const main = $('#main')
-const size = 20
+const storageKey = 'VNR202.v2'
+const legacyKey = 'VNR202.v1'
 const tabs = [
   ['home','home','Tổng quan'],['parts','layers','Ôn theo phần'],['exam','exam','Luyện đề'],
   ['search','search','Tìm kiếm'],['history','history','Lịch sử']
 ]
-let bank, all, parts, state, filter = 'all', query = '', searchLimit = 20
+let bank, all, parts, chapters, layout, state, filter = 'all', query = '', searchLimit = 20
 let missingStorage = false
 const pad = n => String(n).padStart(2,'0')
-const partOf = q => Math.floor(q.index / size)
+const partName = index => layout.labels[index]
+const partOf = q => layout.byId.get(q.id)
+const sectionName = s => s.page?'Mục '+s.label:s.label
 const done = ids => ids.filter(id => state.seen[id]).length
 const misses = ids => ids.filter(id => state.wrong[id])
 const symbol = (count,total) => count === total ? '✓' : count ? '◐' : '○'
 const href = route => '#'+route
 const navigate = route => { if(location.hash === href(route)) render(); else location.hash = route }
-const route = () => location.hash.slice(1).split('/')
+const route = () => {
+  const [page,...args]=location.hash.slice(1).split('/')
+  return [page==='learn'?'study':page==='study'?'legacy':page,...args]
+}
 function save() {
-  try {localStorage.setItem('VNR202.v1',JSON.stringify(state))}
+  try {localStorage.setItem(storageKey,JSON.stringify(state))}
   catch {if (!missingStorage) alert('Trình duyệt chưa lưu được dữ liệu. Hãy kiểm tra dung lượng hoặc quyền lưu trữ.'); missingStorage=true}
 }
 const link = (url,label,style='button') => '<a href="#'+url+'" class="'+style+'">'+label+'</a>'
@@ -40,11 +47,26 @@ function workspace(content) {
 
 function catalog(compact=false) {
   const filters=[['all','Tất cả'],['active','Đang ôn'],['complete','Đã ôn hết']]
-  const visible = parts.map((ids,i)=>({ids,i,count:done(ids)})).filter(({ids,count})=>filter==='all'||(filter==='active'?count>0&&count<ids.length:count===ids.length))
-  return '<div class="section-title"><h2>'+icon('layers')+' Danh mục ôn tập</h2><span>'+parts.length+' phần</span></div><div class="filters">'+filters.map(([id,name])=>btn('filter',name,'data-value="'+id+'" aria-pressed="'+(filter===id)+'"')).join('')+'</div><div class="catalog">'+
-    visible.slice(0,compact ? 6 : undefined).map(({ids,i,count})=>'<a class="part-card" href="#study/'+i+'"><span class="part-num">'+pad(i+1)+'</span><div><b>Phần '+(i+1)+'</b><small>Câu '+(i*size+1)+'–'+(i*size+ids.length)+'</small></div><span class="part-end" title="'+count+'/'+ids.length+' câu đã ôn">'+symbol(count,ids.length)+'</span></a>').join('')+
-    (visible.length?'':'<p>Chưa có phần nào trong mục này.</p>')+'</div>'+
-    (compact && visible.length>6?link('parts','Xem đủ '+parts.length+' phần '+icon('arrow'),'more'):'')
+  const groups=chapters.map(chapter=>{
+    const visible=chapter.parts.filter(i=>{
+      const count=done(parts[i])
+      return filter==='all'||(filter==='active'?count>0 && count<parts[i].length:count===parts[i].length)
+    })
+    if(!visible.length) return ''
+    const cards=(compact?visible.slice(0,1):visible).map(i=>{
+      const ids=parts[i], count=done(ids), number=chapter.parts.indexOf(i)+1
+      return '<a class="part-card" href="#learn/'+i+'"><span class="part-num">'+pad(number)+'</span><div><b>Phần '+number+'</b><small>'+count+'/'+ids.length+' câu đã ôn</small></div><span class="part-end">'+symbol(count,ids.length)+'</span></a>'
+    }).join('')
+    const toc=chapter.sections.map(s=>link('section/'+s.key,sectionName(s)+' · '+s.title+' ('+s.ids.length+' câu)','toc-link')).join('')
+    return '<section class="chapter"><h3>'+chapter.label+' · '+chapter.title+'</h3><small>'+chapter.ids.length+' câu · '+chapter.parts.length+' phần</small><details><summary>Tra theo mục lục</summary>'+toc+'</details><div class="catalog">'+cards+'</div></section>'
+  }).join('')
+  return '<div class="section-title"><h2>'+icon('layers')+' Danh mục ôn tập</h2><span>'+parts.length+' phần</span></div><div class="filters">'+filters.map(([id,name])=>btn('filter',name,'data-value="'+id+'" aria-pressed="'+(filter===id)+'"')).join('')+'</div>'+
+    (groups||'<p>Chưa có phần nào trong mục này.</p>')+(compact?link('parts','Xem đủ '+parts.length+' phần '+icon('arrow'),'more'):'')
+}
+function sectionPage(s) {
+  const cards=bank.filter(q=>q.section===s)
+  return title(sectionName(s)+' · '+s.title)+'<p>'+chapters.find(c=>c.sections.includes(s)).label+' · '+cards.length+' câu'+(s.page?' · Mục bắt đầu ở trang in '+s.page:'')+'</p>'+
+    cards.map(q=>link('learn/'+partOf(q)+'/'+q.id,'<div><small>'+partName(partOf(q))+' · Câu gốc '+(q.index+1)+'</small>'+esc(q.prompt.text)+'</div>','panel history-row')).join('')
 }
 function progressCard() {
   const count=done(bank.map(q=>q.id)), percent=Math.round(count*100/bank.length)
@@ -53,7 +75,7 @@ function progressCard() {
 function home() {
   const resumePart=[state.lastPart,...Object.keys(state.parts)].find(i=>state.parts[i]&&!state.parts[i].finished)
   return '<div class="hero"><div class="hero-copy"><div class="course-code"><i></i> Học phần VNR202</div><h1>Lịch sử Đảng<br>Cộng Sản Việt Nam</h1><p>'+icon('layers')+bank.length+' câu hỏi <span>·</span> '+parts.length+' phần ôn tập</p><div class="actions">'+
-    link(resumePart!==undefined?'study/'+resumePart:'parts',(resumePart!==undefined?'Tiếp tục':'Ôn theo phần')+' '+icon('arrow'),'button cream')+
+    link(resumePart!==undefined?'learn/'+resumePart:'parts',(resumePart!==undefined?'Tiếp tục':'Ôn theo phần')+' '+icon('arrow'),'button cream')+
     link('exam',icon('exam')+' Luyện đề','button ghost')+'</div></div><figure class="postcard"><canvas id="tower" aria-label="Minh họa Cột cờ Hà Nội" role="img"></canvas><figcaption>Cột cờ Hà Nội</figcaption></figure></div>'+
     (state.exam?'<div class="resume">'+icon('clock')+' Bạn có một đề đang làm. '+link('take','Tiếp tục luyện đề','more')+'</div>':'')+
     (state.retry && !state.retry.finished?'<div class="resume">'+icon('flag')+link('retry','Tiếp tục ôn câu sai','more')+'</div>':'')+
@@ -61,7 +83,7 @@ function home() {
 }
 function jump(index) {
   return '<div class="jump">'+btn('part-prev',icon('left'),'aria-label="Phần trước" '+(!index?'disabled':''))+
-    '<select aria-label="Chọn nhanh phần" id="part-jump">'+parts.map((ids,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+symbol(done(ids),ids.length)+' Phần '+(i+1)+' ('+done(ids)+'/'+ids.length+')</option>').join('')+'</select>'+
+    '<select aria-label="Chọn nhanh phần" id="part-jump">'+parts.map((ids,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+symbol(done(ids),ids.length)+' '+partName(i)+' ('+done(ids)+'/'+ids.length+')</option>').join('')+'</select>'+
     btn('part-next',icon('right'),'aria-label="Phần sau" '+(index===parts.length-1?'disabled':''))+'</div>'
 }
 function createRun(ids,mix=false){ return newRun(ids,all,mix) }
@@ -100,18 +122,18 @@ function question(run,mode,index) {
   const input=q.type==='short'?'<label>Câu trả lời<input id="short" value="'+esc(a||'')+'" '+(locked?'disabled':'')+'></label>'+(mode!=='take'&&!locked?btn('short-submit','Gửi câu trả lời'):''):
     '<div class="options">'+run.orders[q.id].map(option).join('')+'</div>'
   return title(mode==='study'?'Ôn theo phần':mode==='retry'?'Ôn lại câu sai':'Đề luyện tập',noteToggle())+
-    workspace((mode==='study'?jump(index):'')+'<article class="question panel"><div class="overline"><span>'+(mode==='study'?'Phần '+(index+1):mode==='retry'?'Ôn lại':'Luyện đề')+' · Câu '+(run.at+1)+' / '+run.ids.length+'</span>'+(mode==='take'?'<strong id="clock"></strong>':'')+'</div>'+
+    workspace((mode==='study'?jump(index):'')+'<article class="question panel"><div class="overline"><span>'+(mode==='study'?partName(index):mode==='retry'?'Ôn lại':'Luyện đề')+' · Câu '+(run.at+1)+' / '+run.ids.length+'</span>'+(mode==='take'?'<strong id="clock"></strong>':'')+'</div><small>'+sectionName(q.section)+' · '+q.section.title+' · Câu gốc '+(q.index+1)+'</small>'+
     '<h2 class="original">'+rich(q.prompt,'',true)+'</h2>'+getImages(q,'word')+
     (q.type==='multi'?'<p>Chọn '+q.correct.length+' phương án.</p>':'')+input+(locked?feedback(q,run):'')+
     '<div class="question-nav">'+btn('back',icon('left')+' Câu trước',run.at?'':'disabled')+(run.at<run.ids.length-1?btn('next','Câu sau '+icon('right')):'')+
     (mode==='take'||run.at===run.ids.length-1?btn('finish',mode==='take'?'Nộp bài':'Xem kết quả','class="primary"'):'')+'</div></article>'+
     (mode==='take'?'<div class="panel palette"><h3>Danh sách câu</h3>'+run.ids.map((id,i)=>btn('goto',String(i+1),'data-index="'+i+'" aria-label="Đi tới câu '+(i+1)+'" class="'+(i===run.at?'current ': '')+(run.answers[id]?.length?'filled':'')+'"')).join('')+'</div>':'')+
-    (mode==='study'?wrongList(index):''))
+    (mode==='study'?wrongList(chapters.findIndex(c=>c.parts.includes(index))):''))
 }
 function wrongList(index) {
-  const ids=misses(parts[index])
-  return '<details class="panel wrong"><summary>Câu từng sai trong Phần '+(index+1)+' ('+ids.length+')</summary>'+
-    (ids.length?ids.map(id=>'<p>Câu '+(all.get(id).index+1)+' · '+esc(all.get(id).prompt.text)+'</p>').join('')+btn('retry-part','Ôn '+ids.length+' câu từng sai','data-index="'+index+'"'):'<p>Chưa có câu trả lời sai trong phần này.</p>')+'</details>'
+  const chapter=chapters[index], ids=misses(chapter.ids)
+  return '<details class="panel wrong"><summary>Câu từng sai · '+chapter.label+' ('+ids.length+')</summary>'+
+    (ids.length?ids.map(id=>'<p>Câu '+(all.get(id).index+1)+' · '+esc(all.get(id).prompt.text)+'</p>').join('')+btn('retry-part','Ôn '+ids.length+' câu từng sai','data-index="'+index+'"'):'<p>Chưa có câu trả lời sai trong chương này.</p>')+'</details>'
 }
 function examSetup() {
   const ongoing=state.exam
@@ -129,7 +151,7 @@ function finish(run,kind,auto=false) {
     if (kind==='study'&&ans?.length && (q.type!=='multi' || ans.length===q.correct.length)) state.seen[id]=true
   }
   run.finished=Date.now(); run.kind=kind
-  if(kind==='study') run.part=state.lastPart
+  if(kind==='study') {run.part=state.lastPart;run.partName=partName(run.part)}
   state.history.unshift(structuredClone(run))
   if(kind==='take') state.exam=null
   save();navigate('result/'+run.id)
@@ -140,36 +162,50 @@ function result(id) {
   const bad=run.ids.filter(id=>!correct(all.get(id),run.answers[id]))
   const hits=run.ids.length-bad.length
   return title('Kết quả '+(run.kind==='take'?'luyện đề':'ôn tập'),noteToggle())+workspace(
-    (run.kind==='study'?jump(run.part):'')+'<div class="panel"><div class="result-score"><strong>'+hits+' / '+run.ids.length+'</strong><span> câu đúng · '+(hits*10/run.ids.length).toLocaleString('vi',{maximumFractionDigits:2})+' điểm</span></div>'+
+    (run.partName?jump(run.part):'')+'<div class="panel"><div class="result-score"><strong>'+hits+' / '+run.ids.length+'</strong><span> câu đúng · '+(hits*10/run.ids.length).toLocaleString('vi',{maximumFractionDigits:2})+' điểm</span></div>'+
     '<div class="actions">'+(bad.length?btn('retry-result','Ôn '+bad.length+' câu sai hoặc bỏ trống','class="primary"'):'')+
-    (run.kind==='study'?btn('restart-part','Ôn lại phần này','data-index="'+run.part+'"'):link('exam','Luyện đề'))+'</div></div>'+
-    run.ids.map((id,i)=>{const q=all.get(id);return '<article class="panel answer-detail"><small>Câu '+(i+1)+'</small><h3 class="original">'+rich(q.prompt,'',true)+'</h3>'+
+    (run.partName?btn('restart-part','Ôn lại phần này','data-index="'+run.part+'"'):run.kind==='study'?link('parts','Ôn theo chương'):link('exam','Luyện đề'))+'</div></div>'+
+    run.ids.map((id,i)=>{const q=all.get(id);return '<article class="panel answer-detail" id="card-'+id+'"><small>Câu '+(i+1)+' · Câu gốc '+(q.index+1)+'</small><h3 class="original">'+rich(q.prompt,'',true)+'</h3>'+
       run.orders[id].map((key,j)=>'<div class="original">'+letter(j)+'. '+rich(q.options.find(o=>o.id===key))+'</div>').join('')+getImages(q,'word')+feedback(q,run)+'</article>'}).join(''))
 }
 function history() {
-  return title('Lịch sử học tập')+(state.history.length?state.history.map(run=>'<a class="panel history-row" href="#result/'+run.id+'"><div><b>'+(run.kind==='take'?'Đề luyện tập':run.kind==='study'?'Ôn Phần '+(run.part+1):'Ôn lại câu sai')+'</b><small>'+new Date(run.finished).toLocaleString('vi-VN')+'</small></div><span>'+run.ids.filter(id=>correct(all.get(id),run.answers[id])).length+' / '+run.ids.length+' đúng ›</span></a>').join(''):'<div class="panel"><p>Các lượt ôn tập và luyện đề đã hoàn thành sẽ xuất hiện ở đây.</p>'+link('parts','Ôn theo phần')+'</div>')
+  return title('Lịch sử học tập')+(state.history.length?state.history.map(run=>'<a class="panel history-row" href="#result/'+run.id+'"><div><b>'+(run.kind==='take'?'Đề luyện tập':run.kind==='study'?(run.partName||'Phần '+(run.part+1)+' (cách chia cũ)'):'Ôn lại câu sai')+'</b><small>'+new Date(run.finished).toLocaleString('vi-VN')+'</small></div><span>'+run.ids.filter(id=>correct(all.get(id),run.answers[id])).length+' / '+run.ids.length+' đúng ›</span></a>').join(''):'<div class="panel"><p>Các lượt ôn tập và luyện đề đã hoàn thành sẽ xuất hiện ở đây.</p>'+link('parts','Ôn theo phần')+'</div>')
 }
 function searchResults() {
   const needle=fold(query.trim())
   if(!needle) return '<p>Nhập từ khóa để tìm trong '+bank.length+' câu hỏi, phương án và lời giải.</p>'
   const found=bank.filter(q=>q.search.includes(needle))
-  return '<p>'+found.length+' kết quả</p>'+found.slice(0,searchLimit).map(q=>'<article class="panel answer-detail"><small>Phần '+(partOf(q)+1)+' · Câu '+(q.index+1)+'</small><h3 class="original">'+rich(q.prompt,query,true)+'</h3>'+
+  return '<p>'+found.length+' kết quả</p>'+found.slice(0,searchLimit).map(q=>'<article class="panel answer-detail"><small>'+partName(partOf(q))+' · '+sectionName(q.section)+' · Câu '+(q.index+1)+'</small><h3 class="original">'+rich(q.prompt,query,true)+'</h3>'+
     q.options.map(o=>'<div class="original">'+o.id+'. '+rich(o,query)+'</div>').join('')+'<p><b>Đáp án · '+esc(q.correct.join(', '))+'</b></p>'+getImages(q,'word')+explanation(q,query)+'</article>').join('')+
     (found.length>searchLimit?btn('more-search','Xem thêm kết quả'):'')
 }
 function render() {
-  const [page='home',id] = route(), section=page||'home'
-  const tab=({study:'parts',mistakes:'parts',take:'exam',retry:'parts',result:'history'})[section]||section
+  const [page='home',id,cardId] = route(), section=page||'home'
+  const tab=({study:'parts',section:'parts',mistakes:'parts',take:'exam',retry:'parts',result:'history'})[section]||section
   $('nav').innerHTML=tabs.map(([url,sym,label])=>'<a href="#'+url+'" '+(tab===url?'aria-current="page"':'')+'>'+icon(sym)+label+'</a>').join('')
   let body=''
   if(section==='home') body=home()
   else if(section==='parts') body=title('Ôn theo phần')+'<div class="dashboard"><section>'+catalog()+'</section>'+progressCard()+'</div>'
-  else if(section==='mistakes') body=title('Câu từng sai')+parts.map((_,i)=>wrongList(i)).join('')
+  else if(section==='section' && layout.sections.has(id)) body=sectionPage(layout.sections.get(id))
+  else if(section==='legacy') {
+    const old=readState(legacyKey).parts[id]
+    const questionId=old?.ids[old.at] ?? bank[Number(id)*20]?.id
+    location.replace(questionId?'#learn/'+layout.byId.get(questionId)+'/'+questionId:'#parts')
+    return
+  }
+  else if(section==='mistakes') body=title('Câu từng sai')+chapters.map((_,i)=>wrongList(i)).join('')
   else if(section==='study' && /^\d+$/.test(id) && parts[+id]) {
     state.lastPart=+id
     state.parts[id] ||= createRun(parts[id])
+    if(state.parts[id].finished) {
+      location.replace('#result/'+state.parts[id].id+(parts[id].includes(cardId)?'/'+cardId:''))
+      return
+    }
+    if(cardId && parts[id].includes(cardId)) {
+      state.parts[id].at=parts[id].indexOf(cardId)
+      window.history.replaceState(null,'','#learn/'+id)
+    }
     save()
-    if(state.parts[id].finished) {location.replace('#result/'+state.parts[id].id);return}
     body=question(state.parts[id],'study',+id)
   } else if(section==='exam') body=examSetup()
   else if(section==='take' && state.exam) body=question(state.exam,'take')
@@ -181,6 +217,7 @@ function render() {
   else if(section==='search') body=title('Tìm kiếm')+'<label class="searchbox">'+icon('search')+'<input id="search" type="search" aria-label="Từ khóa" placeholder="Tìm câu hỏi, phương án, lời giải…" value="'+esc(query)+'"></label><div id="hits">'+searchResults()+'</div>'
   else body=home()
   main.innerHTML=body;drawCover($('#tower'));tick()
+  if(section==='result' && cardId) document.getElementById('card-'+cardId)?.scrollIntoView()
 }
 function tick() {
   if(!state?.exam) return
@@ -202,8 +239,8 @@ main.addEventListener('click',event=>{
   const part=page==='result'?state.history.find(r=>r.id===id)?.part:Number(id)
   switch(action) {
     case 'filter':filter=el.dataset.value;break
-    case 'part-prev':navigate('study/'+(part-1));return
-    case 'part-next':navigate('study/'+(part+1));return
+    case 'part-prev':navigate('learn/'+(part-1));return
+    case 'part-next':navigate('learn/'+(part+1));return
     case 'back':run.at--;break
     case 'next':run.at++;break
     case 'goto':run.at=Number(el.dataset.index);break
@@ -217,9 +254,9 @@ main.addEventListener('click',event=>{
     }
     case 'short-submit':if(!run.answers[q.id]?.trim()) return;mark(q,run,page);break
     case 'finish':finish(run,page);return
-    case 'retry-part':startRetry(misses(parts[Number(el.dataset.index)]));return
+    case 'retry-part':startRetry(misses(chapters[Number(el.dataset.index)].ids));return
     case 'retry-result':{const r=state.history.find(h=>h.id===id);startRetry(r.ids.filter(key=>!correct(all.get(key),r.answers[key])));return}
-    case 'restart-part':{const i=Number(el.dataset.index);state.parts[i]=createRun(parts[i]);save();navigate('study/'+i);return}
+    case 'restart-part':{const i=Number(el.dataset.index);state.parts[i]=createRun(parts[i]);save();navigate('learn/'+i);return}
     case 'notes':state.notesOpen=!state.notesOpen;break
     case 'add-note':{const n={id:crypto.randomUUID(),title:'Ghi chú '+(state.notes.length+1),body:''};state.notes.push(n);state.noteId=n.id;break}
     case 'delete-note':if(!confirm('Xóa ghi chú đang chọn?')) return;state.notes=state.notes.filter(n=>n.id!==state.noteId);state.noteId=state.notes.at(-1)?.id||'';break
@@ -240,7 +277,7 @@ main.addEventListener('input',event=>{
   save()
 })
 main.addEventListener('change',event=>{
-  if(event.target.id==='part-jump') navigate('study/'+event.target.value)
+  if(event.target.id==='part-jump') navigate('learn/'+event.target.value)
   if(event.target.id==='note-list'){state.noteId=event.target.value;save();render()}
 })
 main.addEventListener('submit',event=>{
@@ -253,17 +290,21 @@ main.addEventListener('submit',event=>{
   save();navigate('take')
 })
 async function boot() {
-  const response=await fetch('data/questions.json')
-  if(!response.ok) throw Error('bank')
-  bank=await response.json();all=new Map();parts=[]
+  const [questions,contents]=await Promise.all([fetch('data/questions.json'),fetch('data/chapters.json')])
+  if(!questions.ok || !contents.ok) throw Error('bank')
+  ;[bank,chapters]=await Promise.all([questions.json(),contents.json()])
+  all=new Map()
+  layout=organize(bank,chapters)
+  parts=layout.parts
   bank.forEach((q,i)=>{
     q.index=i;all.set(q.id,q)
     q.search=[q.prompt,...q.options,q.explanation].map(v=>fold(v.text)).concat(q.correct.map(fold)).join('\n')
-    ;(parts[partOf(q)] ||= []).push(q.id)
   })
-  state=readState();$('#logo').innerHTML=icon('book')
-  window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0)})
-  window.addEventListener('storage',e=>{if(e.key==='VNR202.v1'){state=readState();render()}})
+  if(localStorage.getItem(storageKey)) state=readState(storageKey)
+  else {state=migrateParts(readState(legacyKey),layout,all);save()}
+  $('#logo').innerHTML=icon('book')
+  window.addEventListener('hashchange',()=>{window.scrollTo(0,0);render()})
+  window.addEventListener('storage',e=>{if(e.key===storageKey){state=readState(storageKey);render()}})
   render();setInterval(tick,500)
 }
 boot().catch(()=>{main.innerHTML='<p>Không thể mở sổ tay. Hãy kiểm tra dữ liệu website và quyền lưu trữ rồi tải lại trang.</p>'})

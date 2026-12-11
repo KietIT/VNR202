@@ -104,6 +104,11 @@ def main():
     if len(set(order)) != len(order) or set(order) != set(items) or len(order) != args.expected:
         raise ValueError(f"Expected {args.expected}, found {len(order)} positions and {len(items)} cards")
     cards = [convert(items[key], number) for number, key in enumerate(order, 1)]
+    contents = Path(__file__).resolve().parents[1] / "public/data/chapters.json"
+    chapters = json.loads(contents.read_text(encoding="utf-8"))
+    assigned = [qid for chapter in chapters for section in chapter["sections"] for qid in section["ids"]]
+    if sorted(assigned) != sorted(card["id"] for card in cards):
+        raise ValueError("Classify every card exactly once in public/data/chapters.json before importing")
     for card in cards:
         if card["id"] in CORRECTIONS:
             apply_correction(card, CORRECTIONS[card["id"]])

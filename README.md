@@ -12,7 +12,16 @@ python -m http.server 8000 --bind 127.0.0.1 --directory public
 
 ## Ngân hàng câu hỏi
 
-Dữ liệu lấy từ bộ Quizlet **VNR202 - CHUẨN NHUNG HOÀNG**. Tệp HTML đã lưu chứa đủ 454 ID trong danh sách thứ tự gốc. Sau đối chiếu có 449 câu một đáp án, 5 câu nhiều đáp án, 43 thẻ có ghi chú hoặc lời giải và 1 thẻ có ảnh. Website chia tuần tự thành 22 phần × 20 câu và phần cuối 14 câu.
+Dữ liệu lấy từ bộ Quizlet **VNR202 - CHUẨN NHUNG HOÀNG**. Tệp HTML đã lưu chứa đủ 454 ID trong danh sách thứ tự gốc. Sau đối chiếu có 449 câu một đáp án, 5 câu nhiều đáp án, 43 thẻ có ghi chú hoặc lời giải và 1 thẻ có ảnh.
+
+| Mục lục giáo trình tháng 9/2019 | Câu | Phần |
+| --- | ---: | ---: |
+| Nhập môn | 12 | 1 |
+| Chương 1 · Đảng ra đời và lãnh đạo đấu tranh giành chính quyền | 145 | 8 |
+| Chương 2 · Hai cuộc kháng chiến, giải phóng dân tộc và thống nhất đất nước | 154 | 8 |
+| Chương 3 · Quá độ lên chủ nghĩa xã hội và đổi mới | 143 | 8 |
+
+Mỗi ID được gán một mục trong `public/data/chapters.json`. Với câu so sánh nhiều thời kỳ, chọn mục gắn với sự kiện hoặc kết quả chính được hỏi. Chương 3 có 14 câu mở rộng sau năm 2018, gồm Đại hội XIII và tổng kết 35 năm đổi mới. Trang in trong danh mục là trang mở đầu mục của giáo trình. Website giữ thứ tự Quizlet trong từng chương rồi chia thành phần tối đa 20 câu. Dùng **Tra theo mục lục** để đến từng câu của một mục.
 
 Mỗi câu giữ ID Quizlet dạng chuỗi. Công cụ nhập đọc nội dung có định dạng, giữ vị trí in đậm, in nghiêng, gạch chân và tô nền. Câu 1 dùng bản ảnh cục bộ trong `public/data/card-1.jpg`. Câu nhiều đáp án gồm 107, 349, 401, 411 và 415.
 
@@ -40,7 +49,9 @@ Công cụ so khớp toàn bộ ID với danh sách thứ tự gốc, kiểm tra
 
 ## Tiến độ và cách chấm
 
-Mỗi phần có một lượt học hiện hành, lưu vị trí, lựa chọn theo ID và thứ tự hiển thị. Mỗi ID đã trả lời được tính một lần vào tiến độ. Danh sách từng sai được tích lũy theo ID. Lịch sử lưu ảnh chụp dữ liệu của từng lượt đã hoàn thành. Đề thi lưu thời điểm hết hạn tuyệt đối. Các lựa chọn có tham chiếu vị trí giữ thứ tự gốc. Toàn bộ dữ liệu cá nhân lưu trong khóa `VNR202.v1` của localStorage trên trình duyệt và tên miền hiện tại.
+Mỗi phần có một lượt học hiện hành, lưu vị trí, lựa chọn theo ID và thứ tự hiển thị. Mỗi ID đã trả lời được tính một lần vào tiến độ. Danh sách từng sai được tích lũy theo ID, hiển thị theo chương. Lịch sử giữ các lượt đã hoàn thành. Đề thi lưu thời điểm hết hạn tuyệt đối.
+
+Khi mở cùng tên miền và trình duyệt lần đầu sau cập nhật, website chuyển tiến độ từ `VNR202.v1` sang `VNR202.v2` theo ID thẻ. Nếu nhiều vị trí cũ rơi vào cùng một phần mới, vị trí của phần đang học gần nhất được ưu tiên. Ghi chú, lịch sử, lượt ôn sai và đề đang làm được giữ lại. Khi ngân hàng có ID mới, cần phân mục cho ID đó trong `public/data/chapters.json`.
 
 ## Kiểm thử
 

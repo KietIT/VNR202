@@ -72,8 +72,8 @@ export function newRun(ids, all, mix = false) {
     orders:Object.fromEntries(ids.map(id => [id,orderFor(all.get(id),mix)]))}
 }
 
-export function readState() {
+export function readState(key) {
   const defaults = {parts:{},seen:{},wrong:{},history:[],notes:[],noteId:'',notesOpen:true,lastPart:0}
-  const saved = localStorage.getItem('VNR202.v1')
+  const saved = localStorage.getItem(key)
   return {...defaults,...(saved ? JSON.parse(saved) : {})}
 }
