@@ -49,6 +49,8 @@ Công cụ so khớp toàn bộ ID với danh sách thứ tự gốc, kiểm tra
 
 ## Tiến độ và cách chấm
 
+Trong **Luyện đề**, chọn Nhập môn, một hoặc nhiều chương, hoặc tất cả. Mặc định đề lấy ngẫu nhiên 20 câu từ toàn bộ 454 câu. Khi có Chương 3 trong phạm vi, có thể bỏ 14 câu Mở rộng. Dùng **Lấy toàn bộ** để đặt số câu bằng số câu trong phạm vi đã chọn. Mỗi câu xuất hiện tối đa một lần trong đề.
+
 Mỗi phần có một lượt học hiện hành, lưu vị trí, lựa chọn theo ID và thứ tự hiển thị. Mỗi ID đã trả lời được tính một lần vào tiến độ. Danh sách từng sai được tích lũy theo ID, hiển thị theo chương. Lịch sử giữ các lượt đã hoàn thành. Đề thi lưu thời điểm hết hạn tuyệt đối.
 
 Khi mở cùng tên miền và trình duyệt lần đầu sau cập nhật, website chuyển tiến độ từ `VNR202.v1` sang `VNR202.v2` theo ID thẻ. Nếu nhiều vị trí cũ rơi vào cùng một phần mới, vị trí của phần đang học gần nhất được ưu tiên. Ghi chú, lịch sử, lượt ôn sai và đề đang làm được giữ lại. Khi ngân hàng có ID mới, cần phân mục cho ID đó trong `public/data/chapters.json`.

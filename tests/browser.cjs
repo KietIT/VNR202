@@ -49,6 +49,52 @@ async function start() {
     const partFor=id=>parts.findIndex(ids=>ids.includes(id))
     const openCard=q=>go('learn/'+partFor(q.id)+'/'+q.id)
     assert.deepEqual(groups.map(ids=>ids.length),[12,145,154,143])
+    const extraIds=new Set(contents.flatMap(c=>c.sections).find(s=>s.key==='x').ids)
+    for(const [selected,includeExtra,total,draw] of [
+      [[0,1,2,3],true,454,454], [[0,1,2,3],false,440,440], [[0],false,12,12],
+      [[3],false,129,129], [[3],true,143,143], [[1,3],false,274,274],
+      [[0,2],true,166,15]
+    ]) {
+      const trial=await browser.newContext({viewport:{width:390,height:840}})
+      try {
+        const setup=await trial.newPage()
+        await setup.goto(base+'/#exam')
+        const master=setup.locator('#all-chapters'), extra=setup.locator('[name="extension"]')
+        const count=setup.locator('#exam-count'), submit=setup.locator('#exam-form [type="submit"]')
+        assert.equal(await master.isChecked(),true)
+        assert.equal(await extra.isChecked(),true)
+        assert.equal(await count.inputValue(),'20')
+        await master.uncheck()
+        assert.equal(await submit.isDisabled(),true)
+        assert.equal(await count.isDisabled(),true)
+        assert.match(await setup.locator('#pool-size').innerText(),/ít nhất một chương/)
+        if(selected.length===groups.length) await master.check()
+        else for(const i of selected) await setup.locator('[name="chapter"]').nth(i).check()
+        assert.equal(await master.evaluate(el=>el.indeterminate),selected.length<groups.length)
+        assert.equal(await extra.isEnabled(),selected.includes(3))
+        if(selected.includes(3) && !includeExtra) await extra.uncheck()
+        assert.equal(Number(await count.getAttribute('max')),total)
+        assert.equal(Number(await count.inputValue())<=total,true)
+        assert.match(await setup.locator('#pool-size').innerText(),new RegExp(total+' câu'))
+        await count.fill(String(total+1))
+        await submit.click()
+        assert.ok(setup.url().endsWith('#exam'))
+        if(draw===total) await setup.getByRole('button',{name:'Lấy toàn bộ '+total+' câu'}).click()
+        else await count.fill(String(draw))
+        assert.equal(await setup.locator('#duration').innerText(),'Thời gian làm bài · '+draw+' phút')
+        await submit.click();await setup.waitForURL('**/#take')
+        const readExam=()=>setup.evaluate(()=>JSON.parse(localStorage.getItem('VNR202.v2')).exam)
+        const exam=await readExam()
+        const pool=selected.flatMap(i=>groups[i]).filter(id=>includeExtra||!extraIds.has(id))
+        assert.equal(exam.ids.length,draw)
+        assert.equal(new Set(exam.ids).size,draw)
+        assert.ok(exam.ids.every(id=>pool.includes(id)))
+        if(draw===total) assert.deepEqual([...exam.ids].sort(),pool.sort())
+        await setup.reload();await setup.locator('#clock').waitFor()
+        assert.deepEqual(await readExam(),exam)
+      } finally {await trial.close()}
+    }
+    console.log('PASS chapter filters, extension on/off, full draws, subset sampling, size limits and exam resume')
     // Start from the storage shape shipped with the original 23-part site.
     const older=await browser.newContext()
     const migrationPage=await older.newPage()
@@ -146,7 +192,7 @@ async function start() {
       await go('exam');assert.equal(await page.locator('#mix').isChecked(),false)
       await page.locator('#exam-count').fill('4')
       if(width===1360) await page.locator('#mix').check()
-      await page.locator('#exam-form button').click();await page.locator('#clock').waitFor()
+      await page.locator('#exam-form [type="submit"]').click();await page.locator('#clock').waitFor()
       const exam=(await state()).exam
       assert.equal(new Set(exam.ids).size,4)
       for(const id of exam.ids) if(width===390) assert.deepEqual(exam.orders[id],bank.find(q=>q.id===id).options.map(o=>o.id))

@@ -62,3 +62,10 @@ label{display:grid;gap:5px;font-weight:600;font-size:14px;margin:12px 0}input,se
 .chapter details{margin:6px 0 12px;font-size:14px}
 .toc-link{display:block;color:var(--wine);padding:6px 0 6px 14px}
 .toc-link:hover{text-decoration:underline}
+.exam-scope{min-width:0;margin:18px 0 0;padding:4px 14px;border:1px solid var(--line);border-radius:7px}
+.exam-scope legend{padding:0 6px;font-weight:650}
+.chapter-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px;border-block:1px solid var(--line)}
+.chapter-choices label{margin:8px 0}.exam-scope input{accent-color:var(--wine)}
+.exam-scope label:has(:disabled){color:var(--muted)}
+.exam-count-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.setup .exam-count-row button{margin:0}

@@ -137,9 +137,50 @@ function wrongList(index) {
 }
 function examSetup() {
   const ongoing=state.exam
-  return title('Luyện đề')+'<section class="panel setup"><h2>'+(ongoing?'Đề đang làm':'Tạo đề ngẫu nhiên')+'</h2>'+
-    (ongoing?'<p>'+ongoing.ids.length+' câu · Còn <strong id="clock"></strong></p>'+link('take','Tiếp tục làm đề','button primary'):
-    '<form id="exam-form"><label>Số câu trong đề<input type="number" id="exam-count" value="20" min="1" max="'+bank.length+'" step="1" required></label><p id="duration">Thời gian làm bài · 20 phút</p><label class="checkbox"><input type="checkbox" id="mix"> Đảo vị trí đáp án</label><button class="primary">Bắt đầu làm đề '+icon('arrow')+'</button></form>')+'</section>'
+  const heading=title('Luyện đề')+'<section class="panel setup">'
+  if(ongoing) return heading+'<h2>Đề đang làm</h2><p>'+ongoing.ids.length+' câu · Còn <strong id="clock"></strong></p>'+link('take','Tiếp tục làm đề','button primary')+'</section>'
+  const extension=layout.sections.get('x')
+  const choices=chapters.map((chapter,i)=>
+    '<label class="checkbox"><input type="checkbox" name="chapter" value="'+i+'" checked> '+esc(chapter.label)+'</label>'
+  ).join('')
+  return heading+'<h2>Tạo đề ngẫu nhiên</h2><form id="exam-form">'+
+    '<fieldset class="exam-scope"><legend>Phạm vi ra đề</legend>'+
+    '<label class="checkbox"><input type="checkbox" id="all-chapters" checked> Tất cả các chương</label>'+
+    '<div class="chapter-choices">'+choices+'</div>'+
+    '<label class="checkbox"><input type="checkbox" name="extension" checked> Bao gồm '+extension.ids.length+' câu Mở rộng của Chương 3</label></fieldset>'+
+    '<p id="pool-size" role="status">Có '+bank.length+' câu trong phạm vi đã chọn.</p>'+
+    '<label for="exam-count">Số câu trong đề</label><div class="exam-count-row">'+
+    '<input type="number" id="exam-count" value="20" min="1" max="'+bank.length+'" step="1" required aria-describedby="pool-size">'+
+    '<button type="button" id="use-pool">Lấy toàn bộ '+bank.length+' câu</button></div>'+
+    '<p id="duration">Thời gian làm bài · 20 phút</p><label class="checkbox"><input type="checkbox" id="mix"> Đảo vị trí đáp án</label>'+
+    '<button type="submit" class="primary">Bắt đầu làm đề '+icon('arrow')+'</button></form></section>'
+}
+function examPool(form) {
+  const choices=new FormData(form)
+  const ids=choices.getAll('chapter').flatMap(i=>chapters[i].ids)
+  return choices.has('extension')?ids:ids.filter(id=>all.get(id).section.key!=='x')
+}
+function showDuration(count) {
+  $('#duration').textContent='Thời gian làm bài · '+count+' phút'
+}
+function updateScope(form,changed) {
+  const boxes=[...form.querySelectorAll('[name="chapter"]')]
+  const master=form.querySelector('#all-chapters')
+  if(changed===master) boxes.forEach(box=>{box.checked=master.checked})
+  const selected=boxes.filter(box=>box.checked)
+  master.checked=selected.length===boxes.length
+  master.indeterminate=selected.length>0 && !master.checked
+  form.elements.extension.disabled=!selected.some(box=>chapters[box.value].sections.includes(layout.sections.get('x')))
+  const limit=examPool(form).length
+  const count=form.querySelector('#exam-count')
+  count.max=limit
+  count.disabled=!limit
+  if(limit && count.valueAsNumber>limit) count.value=limit
+  $('#pool-size').textContent=limit?'Có '+limit+' câu trong phạm vi đã chọn.':'Chọn ít nhất một chương để tạo đề.'
+  $('#use-pool').textContent='Lấy toàn bộ '+limit+' câu'
+  $('#use-pool').disabled=!limit
+  form.querySelector('[type="submit"]').disabled=!limit
+  showDuration(limit?count.value||0:0)
 }
 function finish(run,kind,auto=false) {
   if (!run || run.finished) return
@@ -232,6 +273,12 @@ function mark(q,run,mode) {
 }
 function startRetry(ids){state.retry=createRun(ids,true);save();navigate('retry')}
 main.addEventListener('click',event=>{
+  if(event.target.closest('#use-pool')) {
+    const count=$('#exam-count')
+    count.value=count.max
+    showDuration(count.value)
+    return
+  }
   const el=event.target.closest('[data-action]')
   if(!el || el.disabled) return
   const action=el.dataset.action, [page,id]=route(), run=active(), q=run && all.get(run.ids[run.at])
@@ -269,7 +316,7 @@ main.addEventListener('click',event=>{
 main.addEventListener('input',event=>{
   const el=event.target, n=state.notes.find(n=>n.id===state.noteId)
   if(el.id==='search'){query=el.value;searchLimit=20;$('#hits').innerHTML=searchResults();return}
-  if(el.id==='exam-count'){$('#duration').textContent='Thời gian làm bài · '+(el.value||0)+' phút';return}
+  if(el.id==='exam-count'){showDuration(el.value||0);return}
   if(el.id==='note-title'){n.title=el.value;$('#note-list').selectedOptions[0].textContent=n.title||'Ghi chú'}
   else if(el.id==='note-body') n.body=el.value
   else if(el.id==='short'){const run=active();run.answers[run.ids[run.at]]=el.value}
@@ -277,6 +324,7 @@ main.addEventListener('input',event=>{
   save()
 })
 main.addEventListener('change',event=>{
+  if(event.target.closest('.exam-scope')) updateScope(event.target.form,event.target)
   if(event.target.id==='part-jump') navigate('learn/'+event.target.value)
   if(event.target.id==='note-list'){state.noteId=event.target.value;save();render()}
 })
@@ -284,8 +332,9 @@ main.addEventListener('submit',event=>{
   if(event.target.id!=='exam-form') return
   event.preventDefault()
   const count=Number($('#exam-count').value)
-  if(state.exam || !Number.isInteger(count)||count<1||count>bank.length) return
-  state.exam=createRun(shuffle(bank.map(q=>q.id)).slice(0,count),$('#mix').checked)
+  const pool=examPool(event.target)
+  if(state.exam || !Number.isInteger(count)||count<1||count>pool.length) return
+  state.exam=createRun(shuffle(pool).slice(0,count),$('#mix').checked)
   state.exam.deadline=Date.now()+count*60000
   save();navigate('take')
 })
