@@ -38,7 +38,7 @@ async function start() {
     assert.equal(remote.status(),200);assert.deepEqual(await remote.json(),bank)
     assert.equal(new Set(bank.map(q=>q.id)).size,454)
     assert.equal(bank.filter(q=>q.type==='multi').length,5)
-    assert.equal(bank.filter(q=>q.explanation.text).length,42)
+    assert.equal(bank.filter(q=>q.explanation.text).length,43)
     assert.ok(bank.every(q=>q.correct.every(id=>q.options.some(o=>o.id===id))))
     await go('home')
     await page.locator('.postcard canvas').waitFor()
@@ -131,6 +131,34 @@ async function start() {
     await click('restart-part');await choose(bank[440].correct[0])
     assert.equal(Object.keys((await state()).seen).length,total)
     await go('history');assert.ok(await page.locator('.history-row').count()>=4)
+    const revised=[
+      [159,'A','79','87'], [221,'D','155','163'], [236,'D','63','71'],
+      [257,'A','19–21','27–29'], [276,'B','82–84','90–92'],
+      [398,'B','63','71'], [419,'B','103–104','111–112']
+    ]
+    await go('search');await page.locator('#search').fill('9/2019')
+    assert.equal(await page.locator('.answer-detail').count(),revised.length)
+    let previousPart=-1, previousPosition=0
+    for(const [n,key,printed,pdf] of revised) {
+      const card=bank[n-1], part=Math.floor((n-1)/20), position=(n-1)%20
+      const citation='tr. '+printed+' (PDF tr. '+pdf+').'
+      assert.deepEqual(card.correct,[key])
+      assert.equal(new Set(card.options.map(o=>o.text)).size,card.options.length)
+      await go('study/'+part)
+      for(let i=part===previousPart?previousPosition:0;i<position;i++) await click('next')
+      assert.equal(await page.locator('.question h2').innerText(),card.prompt.text)
+      if(n===398) {
+        assert.equal(card.options.find(o=>o.id===key).text,'3')
+        await choose('D');await page.locator('.feedback.bad').waitFor()
+        assert.match(await page.locator('.feedback').innerText(),/Đáp án · B\. 3/)
+        await page.locator('summary').click();await click('retry-part')
+      }
+      await choose(key);await page.locator('.feedback.good').waitFor()
+      assert.equal(await page.locator('.explanation b').innerText(),'Lời giải theo giáo trình')
+      assert.ok((await page.locator('.explanation').innerText()).includes(citation))
+      previousPart=part;previousPosition=position
+    }
+    console.log('PASS seven corrected cards, printed/PDF citations, Q398 rejects 5 and accepts 3')
     assert.deepEqual(errors,[])
     console.log('PASS results, history, full part, repeat counts, zero uncaught browser errors')
   } finally {if(browser) await browser.close();if(server) await new Promise(resolve=>server.close(resolve))}

@@ -83,12 +83,12 @@ function answerText(q,run,answer) {
   return run.orders[q.id].filter(id=>answer.includes(id)).map(id=>letter(run.orders[q.id].indexOf(id))+'. '+esc(q.options.find(o=>o.id===id).text)).join('<br>')
 }
 function explanation(q, key='') {
-  return (q.review?'<p class="review-note">Cần đối chiếu · '+esc(q.review)+'</p>':'')+
-    (q.explanation.text?'<div class="explanation"><b>Ghi chú từ Quizlet</b><div class="original">'+rich(q.explanation,key)+'</div></div>':'')+getImages(q,'definition')
+  const heading=q.explanation.source==='textbook'?'Lời giải theo giáo trình':'Ghi chú từ Quizlet'
+  return (q.explanation.text?'<div class="explanation"><b>'+heading+'</b><div class="original">'+rich(q.explanation,key)+'</div></div>':'')+getImages(q,'definition')
 }
 function feedback(q,run) {
   const a = run.answers[q.id], ok=correct(q,a)
-  return '<div class="feedback '+(ok?'good':'bad')+'"><b>'+(ok?'Trả lời đúng':a?.length?'Chưa chính xác':'Câu bỏ trống')+'</b><div>Bạn chọn · '+answerText(q,run,a)+'</div><div>Đáp án nguồn · '+answerText(q,run,q.type==='short'?q.correct[0]:q.correct)+'</div></div>'+explanation(q)
+  return '<div class="feedback '+(ok?'good':'bad')+'"><b>'+(ok?'Trả lời đúng':a?.length?'Chưa chính xác':'Câu bỏ trống')+'</b><div>Bạn chọn · '+answerText(q,run,a)+'</div><div>Đáp án · '+answerText(q,run,q.type==='short'?q.correct[0]:q.correct)+'</div></div>'+explanation(q)
 }
 function question(run,mode,index) {
   const q = all.get(run.ids[run.at]), a=run.answers[q.id], locked=mode!=='take'&&run.marked[q.id]
@@ -154,7 +154,7 @@ function searchResults() {
   if(!needle) return '<p>Nhập từ khóa để tìm trong '+bank.length+' câu hỏi, phương án và lời giải.</p>'
   const found=bank.filter(q=>q.search.includes(needle))
   return '<p>'+found.length+' kết quả</p>'+found.slice(0,searchLimit).map(q=>'<article class="panel answer-detail"><small>Phần '+(partOf(q)+1)+' · Câu '+(q.index+1)+'</small><h3 class="original">'+rich(q.prompt,query,true)+'</h3>'+
-    q.options.map(o=>'<div class="original">'+o.id+'. '+rich(o,query)+'</div>').join('')+'<p><b>Đáp án nguồn · '+esc(q.correct.join(', '))+'</b></p>'+getImages(q,'word')+explanation(q,query)+'</article>').join('')+
+    q.options.map(o=>'<div class="original">'+o.id+'. '+rich(o,query)+'</div>').join('')+'<p><b>Đáp án · '+esc(q.correct.join(', '))+'</b></p>'+getImages(q,'word')+explanation(q,query)+'</article>').join('')+
     (found.length>searchLimit?btn('more-search','Xem thêm kết quả'):'')
 }
 function render() {

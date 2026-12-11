@@ -6,15 +6,23 @@ from pathlib import Path
 
 LABEL = re.compile(r"^[ \t]*([A-FΑΒa-f])[.)/:][ \t]*", re.M)
 GREEK = str.maketrans("ΑΒ", "AB")
-REVIEW = {
-    1826491851645091: "Nguồn chọn A và ghi thêm cách diễn đạt đáp án đầy đủ.",
-    1826491851645156: "Câu hỏi phụ trong ghi chú có bốn phương án nhưng nguồn không đánh dấu đáp án cho câu phụ.",
-    1826491851645171: "Phương án A và D trùng nội dung. Khóa chấm của nguồn chọn D.",
-    1826491851645192: "Nguồn chọn A cho câu hiện tại và ghi AB cho biến thể chọn hai.",
-    1826491851645212: "Nguồn chọn B cho câu hiện tại và ghi ABC cho biến thể chọn ba.",
-    1839955327348736: "Nguồn chọn D (5), nhưng lời giải ghi 6. Giá trị 6 không có trong các phương án.",
-    1861252398764033: "Nguồn chọn B, còn ghi chú nêu đáp án có phạm vi rộng hơn phương án B.",
-}
+CORRECTIONS = json.loads(Path(__file__).with_name("textbook_corrections.json").read_text(encoding="utf-8"))
+
+
+def apply_correction(card, edit):
+    if "prompt" in edit:
+        card["prompt"] = {"text": edit["prompt"]}
+    for option in card["options"]:
+        if option["id"] in edit.get("options", {}):
+            option.update(text=edit["options"][option["id"]])
+            option.pop("marks", None)
+    if "correct" in edit:
+        card["correct"] = edit["correct"]
+    text = edit["explanation"]
+    if edit.get("keepVariant"):
+        text += "\n\n" + card["explanation"]["text"].strip("()")
+    citation = f"Giáo trình Lịch sử Đảng Cộng sản Việt Nam (9/2019), tr. {edit['pages']} (PDF tr. {edit['pdfPages']})."
+    card["explanation"] = {"text": f"{text}\n\n{citation}", "source": "textbook"}
 
 
 def read_text(media):
@@ -78,7 +86,6 @@ def convert(card, number):
     return {"id": str(card["id"]), "prompt": fragment(question, qm, end=labels[0].start() if labels else None),
             "options": options, "correct": correct, "explanation": explanation,
             "type": ("multi" if len(correct) > 1 else "single") if options else "short",
-            **({"review": REVIEW[card["id"]]} if card["id"] in REVIEW else {}),
             **({"images": images} if any(images.values()) else {})}
 
 
@@ -97,6 +104,9 @@ def main():
     if len(set(order)) != len(order) or set(order) != set(items) or len(order) != args.expected:
         raise ValueError(f"Expected {args.expected}, found {len(order)} positions and {len(items)} cards")
     cards = [convert(items[key], number) for number, key in enumerate(order, 1)]
+    for card in cards:
+        if card["id"] in CORRECTIONS:
+            apply_correction(card, CORRECTIONS[card["id"]])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(cards, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{len(cards)} cards imported")

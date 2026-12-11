@@ -12,20 +12,21 @@ python -m http.server 8000 --bind 127.0.0.1 --directory public
 
 ## Ngân hàng câu hỏi
 
-Dữ liệu lấy từ bộ Quizlet **VNR202 - CHUẨN NHUNG HOÀNG**. Tệp HTML đã lưu chứa đủ 454 ID trong danh sách thứ tự gốc. Có 449 câu một đáp án, 5 câu nhiều đáp án, 42 thẻ có ghi chú hoặc lời giải và 1 thẻ có ảnh. Bộ này không có câu trả lời ngắn. Do chưa có mục lục chương, website chia tuần tự thành 22 phần × 20 câu và phần cuối 14 câu.
+Dữ liệu lấy từ bộ Quizlet **VNR202 - CHUẨN NHUNG HOÀNG**. Tệp HTML đã lưu chứa đủ 454 ID trong danh sách thứ tự gốc. Sau đối chiếu có 449 câu một đáp án, 5 câu nhiều đáp án, 43 thẻ có ghi chú hoặc lời giải và 1 thẻ có ảnh. Website chia tuần tự thành 22 phần × 20 câu và phần cuối 14 câu.
 
 Mỗi câu giữ ID Quizlet dạng chuỗi. Công cụ nhập đọc nội dung có định dạng, giữ vị trí in đậm, in nghiêng, gạch chân và tô nền. Câu 1 dùng bản ảnh cục bộ trong `public/data/card-1.jpg`. Câu nhiều đáp án gồm 107, 349, 401, 411 và 415.
 
-| Thẻ cần đối chiếu | Ghi chú |
-| --- | --- |
-| 159 | Nguồn chọn A rồi diễn đạt lại đáp án đầy đủ. |
-| 221 | Ghi chú chứa một câu hỏi phụ có bốn lựa chọn nhưng không đánh dấu đáp án cho câu phụ. |
-| 236 | A và D trùng nội dung. Khóa của nguồn chọn D. |
-| 257, 276 | Ghi chú đưa đáp án riêng cho biến thể chọn hai hoặc ba. Website chấm theo khóa của câu chính. |
-| 398 | Nguồn chọn D (5), trong khi lời giải ghi 6. Không có lựa chọn 6. |
-| 419 | Nội dung đính chính trong ghi chú có phạm vi rộng hơn phương án B mà nguồn chọn. |
+Các hiệu chỉnh theo *Giáo trình Lịch sử Đảng Cộng sản Việt Nam* (Bộ Giáo dục và Đào tạo, 9/2019) được lưu theo ID trong `tools/textbook_corrections.json` và tự động áp dụng khi nhập lại.
 
-Website hiển thị các ghi chú đối chiếu khi xem đáp án. Lời giải và khóa chấm giữ theo nguồn.
+| Câu | Đáp án theo thứ tự gốc | Trang in / trang PDF |
+| --- | --- | --- |
+| 159 | A, đầy đủ các nhiệm vụ của cách mạng Việt Nam | 79 / 87 |
+| 221 | D, Chiến lược bảo vệ Tổ quốc trong tình hình mới | 155 / 163 |
+| 236 | D, củng cố chính quyền, đứng đầu danh sách nhiệm vụ | 63 / 71 |
+| 257 | A, hướng đi và cách tiếp cận | 19–21 / 27–29 |
+| 276 | B, làm phá sản hoàn toàn kế hoạch Nava | 82–84 / 90–92 |
+| 398 | B, ba nhiệm vụ lớn theo cách giáo trình khái quát | 63 / 71 |
+| 419 | B, thất bại ở cả hai miền Nam và Bắc | 103–104 / 111–112 |
 
 ## Nhập lại
 
